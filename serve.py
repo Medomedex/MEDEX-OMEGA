@@ -35,6 +35,8 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.unit_validator import validate_unit
+
 from medex_engineering.math_engine import calculate
 
 from medex_engineering.python_execution import execute_python
@@ -183,6 +185,33 @@ MATH_TOOL = {
 TOOLS.append(MATH_TOOL)
 READ_ONLY.append(MATH_TOOL)
 
+# MEDEX Unit Validator V1.0
+UNIT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "unit_convert",
+        "description": (
+            "Convert engineering units and verify dimensional "
+            "compatibility. Use degC and degF for absolute "
+            "temperatures. Incompatible units return an error."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "value": {"type": "number"},
+                "source": {"type": "string"},
+                "target": {"type": "string"}
+            },
+            "required": ["value", "source", "target"],
+            "additionalProperties": False
+        }
+    }
+}
+
+TOOLS.append(UNIT_TOOL)
+READ_ONLY.append(UNIT_TOOL)
+
+
 
 # MEDEX Python Execution V1.0
 TOOLS.append({
@@ -304,6 +333,16 @@ async def run_tool(session, fn):
     if name == "math_calculate":
       return json.dumps(
           calculate(args.get("expression")),
+          ensure_ascii=False,
+          allow_nan=False,
+      )
+    if name == "unit_convert":
+      return json.dumps(
+          validate_unit(
+              args.get("value"),
+              args.get("source"),
+              args.get("target"),
+          ),
           ensure_ascii=False,
           allow_nan=False,
       )
