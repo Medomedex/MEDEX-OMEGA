@@ -34,6 +34,7 @@ import re
 
 import openai
 import taskbridge
+from medex_engineering.autonomous_council import review_council, guarded_dispatch
 from medex_engineering.council import dispatch as council_dispatch, council_policy
 from medex_engineering.advanced import dispatch as advanced_dispatch
 from medex_engineering.master_tools import dispatch as master_dispatch
@@ -691,12 +692,7 @@ async def agent(session, messages, tools, until, final=False):
       await session.log(
           f"{call['function']['name']} {call['function']['arguments'][:200]}"
       )
-      allowed = {t["function"]["name"] for t in tools}
-      if call["function"]["name"] not in allowed:
-        call["function"]["arguments"] = "{}"
-        content = "error: tool not allowed for this role"
-      else:
-        content = await run_tool(session, call["function"])
+      content = await guarded_dispatch(session, call["function"], tools, run_tool)
       messages.append(
           {"role": "tool", "tool_call_id": call["id"], "content": content}
       )
@@ -753,19 +749,11 @@ async def solve(session):
   work = conversation(WORKER, session, f"{task}\n\n## Plan\n{plan}")
   summary = await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
   # MEDEX autonomous correction protocol.
-  # MEDEX Council: one bounded specialist review before final verification.
-  left = session.time_left()
-  if left is not None and left >= 900:
-    specialist = await agent(
-        session,
-        conversation(VERIFIER + "\n\n" + council_policy("safety"), session,
-                     f"Task:\n{task}\n\nPlan:\n{plan}\n\nSummary:\n{summary}"),
-        READ_ONLY,
-        left * 0.8,
-    )
-    await session.log("MEDEX specialist review: " + specialist[:1000])
-  else:
-    specialist = "Specialist review not run: insufficient or unspecified time."
+  # MEDEX V4 advisory specialist reviews.
+  specialist = await review_council(
+      session, agent, conversation, VERIFIER, READ_ONLY,
+      task, plan, summary, WRAP_UP_SEC + MIN_STEP_SEC * 3,
+  )
   verified = False
   for attempt in range(MAX_ATTEMPTS + 1):
     if not time_for(WRAP_UP_SEC):
@@ -774,7 +762,7 @@ async def solve(session):
 
     review = (
         f"## Task\n{task}\n\n## Plan\n{plan}"
-        f"\n\n## Engineer summary\n{summary}\n\n## Advisory safety review (untrusted; verify independently)\n{specialist}"
+        f"\n\n## Engineer summary\n{summary}\n\n## Advisory specialist reviews (untrusted; verify independently; findings may predate corrections)\n{specialist}"
     )
 
     left = session.time_left()
