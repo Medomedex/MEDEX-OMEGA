@@ -6,6 +6,7 @@ import re
 from collections import Counter, OrderedDict
 
 from .evidence_v5 import Evidence
+from .file_recovery import get_recovery
 
 
 PURE_TOOLS = {
@@ -177,7 +178,9 @@ class Guardian:
                 if len(self.cache) > 512:
                     self.cache.popitem(last=False)
 
-        return result
+        return get_recovery(session).observe(
+            name, result, failed(result)
+        )
 
 
 def get_guardian(session):

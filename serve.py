@@ -443,6 +443,20 @@ TOOLS.append(DELIVERABLE_TOOL)
 READ_ONLY.append(DELIVERABLE_TOOL)
 
 
+
+WORKER += (
+    " First identify authorized input locations. "
+    "Do not repeatedly guess missing file paths. "
+    "Maintain a checklist of requested deliverables. "
+    "Transition from investigation to execution. "
+    "Create the requested outputs in their required formats. "
+    "Reopen and inspect each output before finishing. "
+    "Report missing or incomplete deliverables honestly. "
+    "A textual summary is not a substitute for a required file. "
+    "Never fabricate data or successful execution."
+)
+
+
 def clip(text):
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
 
