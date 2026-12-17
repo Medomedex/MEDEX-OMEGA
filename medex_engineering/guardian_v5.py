@@ -110,6 +110,24 @@ class Guardian:
 
         fn["arguments"] = canonical
 
+
+        # MEDEX V70 SELF COMPARISON
+
+        if name == "numeric_consistency":
+            actual = args.get("actual")
+            expected = args.get("expected")
+
+            if (
+                actual is not None
+                and expected is not None
+                and actual == expected
+            ):
+                return error(
+                    "Identical values alone do not prove "
+                    "independent verification. Recompute "
+                    "from original inputs."
+                )
+
         key = (name, canonical)
 
         self.total += 1

@@ -13,8 +13,7 @@
 # limitations under the License.
 
 name: medex-omega-ple-lab
-model_api: openai-compatible/medex-gpt-oss:20b-8k
-model_base_url: https://llm.example.org/v1
+model_api: google-cloud/gpt-oss-120b
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt

@@ -641,6 +641,51 @@ def marked(messages):
   return out
 
 
+
+# MEDEX V70 RUNTIME
+
+from medex_engineering.recovery_v27 import (
+    normalize_expression,
+    reactive_verify,
+    motor_energy_balance,
+    REACTIVE_UNITS
+)
+
+def v70_verify(claimed, expression,
+               claimed_unit, expected_unit):
+
+    expression = normalize_expression(expression)
+
+    source_unit = claimed_unit.strip().lower()
+    target_unit = expected_unit.strip().lower()
+
+    if (
+        source_unit in REACTIVE_UNITS
+        or target_unit in REACTIVE_UNITS
+    ):
+        return reactive_verify(
+            calculate,
+            claimed,
+            expression,
+            claimed_unit,
+            expected_unit
+        )
+
+    return verify_result(
+        claimed,
+        expression,
+        claimed_unit,
+        expected_unit
+    )
+
+def v70_master(operation, arguments):
+
+    if operation == "motor_energy_balance":
+        return motor_energy_balance(**arguments)
+
+    return master_dispatch(operation, arguments)
+
+
 async def run_tool(session, fn):
   """Executes a single tool call in the task container and returns its output.
 
@@ -722,7 +767,7 @@ async def run_tool(session, fn):
     if name == "python_execute":
       try:
         result = await execute_python(
-            session, args["code"], args["timeout"]
+            session, args["code"], args.get("timeout", 60)
         )
         return json.dumps(result, ensure_ascii=False)
       except (ValueError, TypeError, SyntaxError,
@@ -733,7 +778,7 @@ async def run_tool(session, fn):
         })
     if name == "math_calculate":
       return json.dumps(
-          calculate(args.get("expression")),
+          calculate(normalize_expression(args.get("expression"))),
           ensure_ascii=False,
           allow_nan=False,
       )
@@ -749,7 +794,7 @@ async def run_tool(session, fn):
       )
     if name == "result_verify":
       return json.dumps(
-          verify_result(
+          v70_verify(
               args.get("claimed"),
               args.get("expression"),
               args.get("claimed_unit"),
@@ -769,7 +814,7 @@ async def run_tool(session, fn):
           allow_nan=False,
       )
     if name == "engineering_utility":
-      return json.dumps(master_dispatch(args.get("operation"), args.get("arguments")), allow_nan=False)
+      return json.dumps(v70_master(args.get("operation"), args.get("arguments")), allow_nan=False)
     if name == "engineering_advanced":
       return json.dumps(
           advanced_dispatch(
@@ -1029,6 +1074,13 @@ async def agent(session, messages, tools, until, final=False):
           f"{call['function']['name']} {call['function']['arguments'][:200]}"
       )
       content = await guarded_dispatch(session, call["function"], tools, run_tool)
+      v70_observe(
+          session,
+          call["function"]["name"],
+          call["function"]["arguments"],
+          content
+      )
+
       messages.append(
           {"role": "tool", "tool_call_id": call["id"], "content": content}
       )
@@ -1038,6 +1090,17 @@ async def agent(session, messages, tools, until, final=False):
           " step]"
       )
 
+
+
+# MEDEX V70 COMPLETION RUNTIME
+
+from medex_engineering.competition_v70 import (
+    POLICY as V70_POLICY,
+    get_completion,
+    observe as v70_observe,
+    completion_context,
+    should_continue
+)
 
 async def solve(session):
   """Executes the planner, worker, and verifier loop for `session`.
@@ -1075,6 +1138,7 @@ async def solve(session):
     return left is None or left - wrap_up >= MIN_STEP_SEC
 
   task = session.instruction
+  task += "\n\n" + V70_POLICY
 
   try:
     inventory = await workspace_inventory(session)
@@ -1098,6 +1162,34 @@ async def solve(session):
   await session.log(f"plan: {plan[:1000]}")
   work = conversation(WORKER, session, f"{task}\n\n## Plan\n{plan}")
   summary = await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
+
+  tracker = get_completion(session)
+
+  while should_continue(
+      session,
+      WRAP_UP_SEC + MIN_STEP_SEC * 4
+  ):
+    if not get_budget(session).available(final=False):
+      break
+
+    work.append({
+        "role": "user",
+        "content": tracker.continuation_prompt()
+    })
+
+    await session.log(
+        "MEDEX V70: completing missing operations"
+    )
+
+    summary = (
+        await agent(
+            session, work, TOOLS,
+            WRAP_UP_SEC + MIN_STEP_SEC * 3,
+            final=True
+        ) or summary
+    )
+
+
   # MEDEX autonomous correction protocol.
   # MEDEX V4 advisory specialist reviews.
   specialist = await review_council(
@@ -1186,6 +1278,21 @@ async def solve(session):
     summary = (
         (summary or session.final_message or "")
         + "\n\nMEDEX verification: REVIEW PASS."
+    )
+
+
+  tracker = get_completion(session)
+  tracker.review_ok = verified
+
+  await session.log(
+      "MEDEX V70 completion evidence: "
+      + completion_context(session)
+  )
+
+  if tracker.missing():
+    summary += (
+        "\n\nTracked operations still unconfirmed: "
+        + ", ".join(tracker.missing())
     )
 
   session.final_message = summary
