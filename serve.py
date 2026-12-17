@@ -130,7 +130,10 @@ MAX_FIX_ROUNDS = 2
 # calls are non-streaming, a max-effort response can take over 15 minutes
 # before any bytes arrive, so the timeout matches the egress proxy's 30-minute
 # idle limit.
-client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
+client = openai.AsyncOpenAI(
+    max_retries=int(os.environ.get("MEDEX_API_RETRIES", "5")),
+    timeout=float(os.environ.get("MEDEX_API_TIMEOUT", "1800"))
+)
 
 PLANNER = """You plan an engineering task that another engineer will carry out in a Linux container with no internet \
 access. Inspect the task's files with your tools (bash starts in {workdir}), but do not create or change any file. \
