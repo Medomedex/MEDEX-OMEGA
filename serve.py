@@ -35,6 +35,13 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.verification_protocol import (
+    REVIEW_POLICY,
+    assess_review,
+    correction_prompt,
+    MAX_ATTEMPTS,
+)
+
 from medex_engineering.unit_validator import validate_unit
 
 from medex_engineering.math_engine import calculate
@@ -110,13 +117,13 @@ deliverable, where it is, and the key results."""
 VERIFIER = """You check an engineer's work on a task in a Linux container. You get the task, the plan, and the \
 engineer's summary of what was delivered. Open every deliverable with your tools (bash starts in {workdir}) and check \
 it against the task: the path, the format, every part the task asks for, and the key numbers, recomputed. Do not \
-create or change any file. If everything holds, reply with the single word PASS and nothing else. Otherwise reply \
-with a numbered list of the gaps, each specific enough to fix."""
+create or change any file. Return structured verification findings."""
 
 # MEDEX Engineering Reasoning V1.0
 PLANNER = augment_policy("planner", PLANNER)
 WORKER = augment_policy("worker", WORKER)
 VERIFIER = augment_policy("verifier", VERIFIER)
+VERIFIER += "\n\n" + REVIEW_POLICY
 
 
 def tool(name, description, **params):
@@ -601,37 +608,87 @@ async def solve(session):
   await session.log(f"plan: {plan[:1000]}")
   work = conversation(WORKER, session, f"{task}\n\n## Plan\n{plan}")
   summary = await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
-  for _ in range(MAX_FIX_ROUNDS):
-    if not time_for(until(CHECK_SHARE / 2)):
+  # MEDEX autonomous correction protocol.
+  verified = False
+  for attempt in range(MAX_ATTEMPTS + 1):
+    if not time_for(WRAP_UP_SEC):
+      await session.log("MEDEX: insufficient review time")
       break
+
     review = (
-        f"## Task\n{task}\n\n## Plan\n{plan}\n\n## The engineer's"
-        f" summary\n{summary}"
+        f"## Task\n{task}\n\n## Plan\n{plan}"
+        f"\n\n## Engineer summary\n{summary}"
     )
+
+    left = session.time_left()
+    review_until = (
+        WRAP_UP_SEC if left is None
+        else max(WRAP_UP_SEC, left * 0.5)
+    )
+
     verdict = await agent(
         session,
         conversation(VERIFIER, session, review),
         READ_ONLY,
-        until(CHECK_SHARE / 2),
+        review_until,
     )
-    await session.log(f"verifier: {verdict[:1000]}")
-    # PASS alone in any letter case (Markdown emphasis and a full stop aside),
-    # or an empty reply, names no gaps
-    if verdict.strip("*_. \r\n\t").upper() in ("", "PASS") or not time_for(
-        WRAP_UP_SEC
+
+    left = session.time_left()
+
+    decision = assess_review(
+        verdict,
+        attempt,
+        21600 if left is None else max(0, left),
+    )
+
+    await session.log(
+        f"MEDEX correction {attempt}: "
+        f"{decision['action']}"
+    )
+
+    if decision["verified"]:
+      verified = True
+      break
+
+    if decision["action"] not in (
+        "CORRECT", "CORRECT_CRITICAL", "VERIFY_AGAIN"
     ):
       break
+
+    left = session.time_left()
+
+    # Reserve time for a subsequent independent review.
+    reserve = WRAP_UP_SEC + MIN_STEP_SEC * 2
+
+    if left is not None and left < reserve + MIN_STEP_SEC:
+      break
+
+    if decision["action"] == "VERIFY_AGAIN":
+      continue
+
     work.append({
         "role": "user",
-        "content": (
-            "A reviewer checked your files and found these"
-            f" gaps:\n{verdict}\n\nFix them, then reply with your updated"
-            " summary."
-        ),
+        "content": correction_prompt(decision),
     })
+
     summary = (
-        await agent(session, work, TOOLS, WRAP_UP_SEC, final=True) or summary
+        await agent(
+            session, work, TOOLS, reserve, final=True
+        ) or summary
     )
+
+  if not verified:
+    summary = (
+        (summary or session.final_message or "")
+        + "\n\nMEDEX verification: UNCONFIRMED."
+    )
+  else:
+    summary = (
+        (summary or session.final_message or "")
+        + "\n\nMEDEX verification: REVIEW PASS."
+    )
+
+  session.final_message = summary
   return summary or session.final_message
 
 
