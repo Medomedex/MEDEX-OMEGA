@@ -35,6 +35,11 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.result_verification import (
+    verify_result,
+    verify_constraint,
+)
+
 from medex_engineering.verification_protocol import (
     REVIEW_POLICY,
     assess_review,
@@ -218,6 +223,60 @@ UNIT_TOOL = {
 TOOLS.append(UNIT_TOOL)
 READ_ONLY.append(UNIT_TOOL)
 
+# MEDEX Result Verification V1.0
+RESULT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "result_verify",
+        "description": (
+            "Recompute a numerical expression and compare "
+            "it with a claimed result after unit conversion. "
+            "This checks numerical agreement, not whether "
+            "the chosen engineering equation is correct."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "claimed": {"type": "number"},
+                "expression": {"type": "string"},
+                "claimed_unit": {"type": "string"},
+                "expected_unit": {"type": "string"}
+            },
+            "required": [
+                "claimed", "expression",
+                "claimed_unit", "expected_unit"
+            ],
+            "additionalProperties": False
+        }
+    }
+}
+
+CONSTRAINT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "constraint_verify",
+        "description": (
+            "Check a numeric value against inclusive "
+            "minimum and maximum bounds. Convert units "
+            "before comparison."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "value": {"type": "number"},
+                "minimum": {"type": "number"},
+                "maximum": {"type": "number"}
+            },
+            "required": ["value"],
+            "additionalProperties": False
+        }
+    }
+}
+
+TOOLS.extend([RESULT_TOOL, CONSTRAINT_TOOL])
+READ_ONLY.extend([RESULT_TOOL, CONSTRAINT_TOOL])
+
+
 
 
 # MEDEX Python Execution V1.0
@@ -349,6 +408,27 @@ async def run_tool(session, fn):
               args.get("value"),
               args.get("source"),
               args.get("target"),
+          ),
+          ensure_ascii=False,
+          allow_nan=False,
+      )
+    if name == "result_verify":
+      return json.dumps(
+          verify_result(
+              args.get("claimed"),
+              args.get("expression"),
+              args.get("claimed_unit"),
+              args.get("expected_unit"),
+          ),
+          ensure_ascii=False,
+          allow_nan=False,
+      )
+    if name == "constraint_verify":
+      return json.dumps(
+          verify_constraint(
+              args.get("value"),
+              args.get("minimum"),
+              args.get("maximum"),
           ),
           ensure_ascii=False,
           allow_nan=False,
