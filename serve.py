@@ -460,6 +460,26 @@ WORKER += (
 )
 
 
+
+from medex_engineering.discovery_policy import (
+    DISCOVERY_POLICY,
+    EXECUTION_POLICY,
+    EVIDENCE_REVIEW_POLICY,
+)
+
+PLANNER += "\n\n" + DISCOVERY_POLICY
+
+WORKER += (
+    "\n\n" + DISCOVERY_POLICY
+    + "\n\n" + EXECUTION_POLICY
+)
+
+VERIFIER += (
+    "\n\n" + DISCOVERY_POLICY
+    + "\n\n" + EVIDENCE_REVIEW_POLICY
+)
+
+
 def clip(text):
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
 
