@@ -570,6 +570,27 @@ for definition in TOOLS:
         })
 
 
+
+from medex_engineering.dependency_engine import (
+    dispatch_graph,
+    GRAPH_POLICY,
+)
+
+GRAPH_TOOL = tool(
+    "calculate_dependency_graph",
+    "Execute named numerical formulas in dependency order. "
+    "Use inputs and formulas as JSON objects.",
+    inputs="object",
+    formulas="object",
+)
+
+TOOLS.append(GRAPH_TOOL)
+READ_ONLY.append(GRAPH_TOOL)
+
+WORKER += "\n\n" + GRAPH_POLICY
+VERIFIER += "\n\n" + GRAPH_POLICY
+
+
 def clip(text):
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
 
@@ -669,6 +690,15 @@ async def run_tool(session, fn):
           await verify_deliverable(
               session,
               args["path"]
+          ),
+          allow_nan=False
+      )
+
+    if name == "calculate_dependency_graph":
+      return json.dumps(
+          dispatch_graph(
+              args.get("inputs"),
+              args.get("formulas")
           ),
           allow_nan=False
       )
