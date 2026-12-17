@@ -35,6 +35,8 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.math_engine import calculate
+
 from medex_engineering.python_execution import execute_python
 
 from medex_engineering.reasoning import augment_policy
@@ -156,6 +158,32 @@ TOOLS = [
 ]
 READ_ONLY = TOOLS[:2]
 
+# MEDEX Math Engine V1.0
+MATH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "math_calculate",
+        "description": (
+            "Calculate a bounded real mathematical expression. "
+            "Supports arithmetic, powers, sqrt, trigonometry, "
+            "logarithms, pi and e. Angles are in radians. "
+            "Use radians() to convert degrees."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "expression": {"type": "string"}
+            },
+            "required": ["expression"],
+            "additionalProperties": False
+        }
+    }
+}
+
+TOOLS.append(MATH_TOOL)
+READ_ONLY.append(MATH_TOOL)
+
+
 # MEDEX Python Execution V1.0
 TOOLS.append({
     "type": "function",
@@ -273,6 +301,12 @@ async def run_tool(session, fn):
             "success": False,
             "error": str(exc)
         })
+    if name == "math_calculate":
+      return json.dumps(
+          calculate(args.get("expression")),
+          ensure_ascii=False,
+          allow_nan=False,
+      )
     if name == "bash":
       result = await session.exec(args["command"])
       return clip(f"exit code {result['exit_code']}\n{result['output']}")
