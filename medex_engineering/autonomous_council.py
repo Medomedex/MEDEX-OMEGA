@@ -1,6 +1,7 @@
 """Bounded advisory specialist orchestration; not engineering certification."""
 import asyncio
 import json
+from .smart_council import select_roles
 from .council import council_policy
 from .verification_protocol import parse_review
 
@@ -8,7 +9,7 @@ ROLES = ('safety', 'electrical', 'mechanical', 'civil')
 
 async def review_council(session, agent, conversation, verifier, tools, task, plan, summary, reserve):
     findings = []
-    for role in ROLES:
+    for role in select_roles(task):
         left = session.time_left()
         if left is None or left < reserve + 120:
             findings.append({'role': role, 'status': 'SKIPPED_TIME'})
