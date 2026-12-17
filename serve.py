@@ -35,6 +35,8 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.reasoning import augment_policy
+
 MODEL = os.environ["MODEL_NAME"]
 # The model's highest reasoning level: max for Claude, GLM, GPT-6 and
 # DeepSeek-V4, high for the others (Gemini refuses max). REASONING_EFFORT
@@ -104,6 +106,11 @@ engineer's summary of what was delivered. Open every deliverable with your tools
 it against the task: the path, the format, every part the task asks for, and the key numbers, recomputed. Do not \
 create or change any file. If everything holds, reply with the single word PASS and nothing else. Otherwise reply \
 with a numbered list of the gaps, each specific enough to fix."""
+
+# MEDEX Engineering Reasoning V1.0
+PLANNER = augment_policy("planner", PLANNER)
+WORKER = augment_policy("worker", WORKER)
+VERIFIER = augment_policy("verifier", VERIFIER)
 
 
 def tool(name, description, **params):
