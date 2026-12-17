@@ -35,6 +35,8 @@ import re
 import openai
 import taskbridge
 
+from medex_engineering.python_execution import execute_python
+
 from medex_engineering.reasoning import augment_policy
 
 MODEL = os.environ["MODEL_NAME"]
@@ -154,6 +156,33 @@ TOOLS = [
 ]
 READ_ONLY = TOOLS[:2]
 
+# MEDEX Python Execution V1.0
+TOOLS.append({
+    "type": "function",
+    "function": {
+        "name": "python_execute",
+        "description": (
+            "Execute Python inside the permitted task "
+            "container and return actual results. "
+            "Use for reproducible engineering calculations."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string"},
+                "timeout": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120
+                }
+            },
+            "required": ["code", "timeout"],
+            "additionalProperties": False
+        }
+    }
+})
+
+
 
 def clip(text):
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
@@ -232,6 +261,18 @@ async def run_tool(session, fn):
         " again"
     )
   try:
+    if name == "python_execute":
+      try:
+        result = await execute_python(
+            session, args["code"], args["timeout"]
+        )
+        return json.dumps(result, ensure_ascii=False)
+      except (ValueError, TypeError, SyntaxError,
+              TimeoutError, KeyError) as exc:
+        return json.dumps({
+            "success": False,
+            "error": str(exc)
+        })
     if name == "bash":
       result = await session.exec(args["command"])
       return clip(f"exit code {result['exit_code']}\n{result['output']}")
