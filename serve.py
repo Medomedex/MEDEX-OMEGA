@@ -34,6 +34,7 @@ import re
 
 import openai
 import taskbridge
+from medex_engineering.master_tools import dispatch as master_dispatch
 
 from medex_engineering.result_verification import (
     verify_result,
@@ -222,6 +223,10 @@ UNIT_TOOL = {
 
 TOOLS.append(UNIT_TOOL)
 READ_ONLY.append(UNIT_TOOL)
+MASTER_TOOL = {"type":"function","function":{"name":"engineering_utility","description":"Offline preliminary utilities: knowledge(topic), simulation(initial,rate,dt,steps), model_bridge(model), benchmark(cases), project_files(paths), cad_geometry(length,width,height), standards(requirements), safety(checks), strategies(expressions), critical_review(items), cost(options), report(title,findings), planner(tasks), resources(seconds,weights). Not certified; verify assumptions independently.","parameters":{"type":"object","properties":{"operation":{"type":"string"},"arguments":{"type":"object"}},"required":["operation","arguments"]}}}
+TOOLS.append(MASTER_TOOL)
+READ_ONLY.append(MASTER_TOOL)
+
 
 # MEDEX Result Verification V1.0
 RESULT_TOOL = {
@@ -433,6 +438,8 @@ async def run_tool(session, fn):
           ensure_ascii=False,
           allow_nan=False,
       )
+    if name == "engineering_utility":
+      return json.dumps(master_dispatch(args.get("operation"), args.get("arguments")), allow_nan=False)
     if name == "bash":
       result = await session.exec(args["command"])
       return clip(f"exit code {result['exit_code']}\n{result['output']}")
